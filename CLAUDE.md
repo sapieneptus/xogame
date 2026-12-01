@@ -6,8 +6,9 @@
 
 ## Kit development
 - **End every response with a close check:** `Safe to close ✅` or `Not safe to close ❌ - <what is left and why it has no owner>`. Omit it only when the response ends with a clear question or request to the person.
-  - Safe to close means nothing more to do in this session: every follow-up is either tracked by another session (name it) or completely optional.
-  - Required follow-ups with no session owning them mean not safe to close.
+  - Safe to close means nothing more to do in this session: every follow-up is either owned by another session that is **currently running** (name it, and check its status right before the close check) or completely optional.
+  - Required follow-ups with no running owner mean not safe to close. A session that has finished, failed, gone idle without the task, or was never started does not count as an owner.
+- **Merging:** merge your own pull requests into `main` once you are confident in them (checks pass, you have read the whole diff). Use a merge commit, not squash, so branches other sessions are still pushing to stay compatible. This applies to kit development only; merging for producers' games will be tied to a "save" flow later.
 - **Keep sessions short.** At every logical branch or handoff point (a spike to run, an independent subtask, the next phase after a decision), start a new session for it rather than growing this one:
   - Implementation and evaluation runs: Sonnet. Design and judgement calls: Opus.
   - Give each new session a complete standalone prompt (branch, files, goal, pass criteria, where to report), and note its session in the reply so the close check can count it as the owner.
