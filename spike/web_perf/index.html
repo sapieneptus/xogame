@@ -1,0 +1,850 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Perf Lab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: one column instrument panel. Header + device line, tab bar, a live meter strip, then the active test. */
+:root {
+  --bg: #eef1f2; --panel: #ffffff; --ink: #11171a; --ink2: #51616a; --line: #cbd5da;
+  --accent: #006d77; --accent-ink: #ffffff; --btn: #e1e8eb;
+  --good: #12805c; --warn: #a15c00; --bad: #c0262d;
+  --stage: #dde4e7; --target: #7f929b;
+  --sky1: #bfe3ee; --sky2: #eaf6f8; --hill1: #a9d0cb; --hill2: #86b9b3; --ground: #3d5a52; --plat: #5ea88f;
+  --font-head: "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-num: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1316; --panel: #161e22; --ink: #e8f0f2; --ink2: #8fa3ab; --line: #28363c;
+    --accent: #37c9b4; --accent-ink: #05211d; --btn: #1f2b30;
+    --good: #4ade9e; --warn: #f2b24a; --bad: #ff7a80;
+    --stage: #0a1013; --target: #5a6f78;
+    --sky1: #0b1f2a; --sky2: #17323c; --hill1: #1c3b43; --hill2: #24505a; --ground: #0f2a26; --plat: #2f7a67;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1316; --panel: #161e22; --ink: #e8f0f2; --ink2: #8fa3ab; --line: #28363c;
+  --accent: #37c9b4; --accent-ink: #05211d; --btn: #1f2b30;
+  --good: #4ade9e; --warn: #f2b24a; --bad: #ff7a80;
+  --stage: #0a1013; --target: #5a6f78;
+  --sky1: #0b1f2a; --sky2: #17323c; --hill1: #1c3b43; --hill2: #24505a; --ground: #0f2a26; --plat: #2f7a67;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.4; }
+.app {
+  max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px;
+  padding-block: 16px 32px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+h1 { font: 700 26px/1.1 var(--font-head); margin: 0; letter-spacing: -0.01em; }
+.dev { margin: 4px 0 0; font: 500 11.5px/1.45 var(--font-num); color: var(--ink2); overflow-wrap: anywhere; }
+.tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+button {
+  font: 700 14px/1.1 var(--font-head); min-height: 48px; padding: 8px 12px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--btn); color: var(--ink); cursor: pointer;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+button[aria-pressed="true"], button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+.meter { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.meter > div { background: var(--panel); padding: 8px 10px; min-width: 0; }
+.meter small { display: block; font: 700 10px/1.2 var(--font-head); letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); }
+.meter b { display: block; font: 700 22px/1.25 var(--font-num); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.meter b.sm { font-size: 15px; line-height: 1.9; }
+.good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+.panel { display: flex; flex-direction: column; gap: 10px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.row > button { flex: 1 1 140px; }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.slider { display: flex; flex-direction: column; gap: 2px; }
+.slider label { font: 700 13px var(--font-head); display: flex; justify-content: space-between; }
+.slider output { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+input[type=range] { width: 100%; height: 44px; accent-color: var(--accent); }
+.note { margin: 0; font-size: 13px; color: var(--ink2); min-height: 1.4em; }
+.stage { position: relative; background: var(--stage); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; line-height: 0; }
+.stage canvas { display: block; }
+#cvDrag, #cvPlat { touch-action: none; user-select: none; -webkit-user-select: none; }
+.pad { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 8px; }
+.pad button { min-height: 72px; font-size: 20px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pad button.down { background: var(--accent); color: var(--accent-ink); }
+.results { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.results h2 { font: 700 15px var(--font-head); margin: 0; }
+textarea { width: 100%; min-height: 150px; font: 500 12px/1.45 var(--font-num); background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 8px; resize: vertical; }
+@media (max-width: 520px) {
+  .meter { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  h1 { font-size: 22px; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<main class="app">
+  <header>
+    <h1>Perf Lab</h1>
+    <p class="dev" id="dev">Reading device…</p>
+  </header>
+
+  <div class="tabs" role="tablist" aria-label="Tests">
+    <button role="tab" id="t-sprite" aria-selected="true" data-tab="sprite">Sprite storm</button>
+    <button role="tab" id="t-drag" aria-selected="false" data-tab="drag">Drag board</button>
+    <button role="tab" id="t-plat" aria-selected="false" data-tab="plat">Platformer</button>
+  </div>
+
+  <section class="meter" aria-label="Live measurements" aria-live="off">
+    <div><small>FPS</small><b id="mFps">–</b></div>
+    <div><small>p95 frame</small><b id="mP95">–</b></div>
+    <div><small>Frames</small><b id="mFrames">–</b></div>
+    <div><small id="mExtraL">Load</small><b class="sm" id="mExtra">–</b></div>
+  </section>
+
+  <!-- 1. Sprite storm -->
+  <section class="panel" id="p-sprite">
+    <div class="seg" id="rendSeg" role="group" aria-label="Renderer">
+      <button data-r="canvas" aria-pressed="true">Canvas 2D</button>
+      <button data-r="pixi" aria-pressed="false">PixiJS sprites</button>
+      <button data-r="pixifast" aria-pressed="false">PixiJS particles</button>
+    </div>
+    <div class="slider">
+      <label for="nSlider">Sprites <output id="nOut">1,000</output></label>
+      <input id="nSlider" type="range" min="0" max="1000" step="1" value="357">
+    </div>
+    <div class="row">
+      <button id="autoAll" class="primary">Auto test: all renderers</button>
+      <button id="autoOne">Auto test: this renderer</button>
+      <button id="autoStop" hidden>Stop</button>
+    </div>
+    <p class="note" id="autoMsg" aria-live="polite">Auto test raises the sprite count until the frame rate drops under 55, then narrows in. About 30 s per renderer. Keep the screen awake and the tab in front.</p>
+    <div class="stage" id="spStage"><canvas id="cvCanvas"></canvas><canvas id="cvPixi" hidden></canvas></div>
+  </section>
+
+  <!-- 2. Drag board -->
+  <section class="panel" id="p-drag" hidden>
+    <div class="row">
+      <button id="dragSim">Simulate 5 fingers (8 s)</button>
+      <button id="dragReset">Scatter items again</button>
+    </div>
+    <p class="note" id="dragMsg">Drag any of the 200 tiles with your finger or mouse. Drop one near a square outline and it snaps in. Use several fingers at once if you can.</p>
+    <div class="stage" id="dgStage"><canvas id="cvDrag"></canvas></div>
+  </section>
+
+  <!-- 3. Platformer -->
+  <section class="panel" id="p-plat" hidden>
+    <div class="row">
+      <button id="spawn">Spawn 50 enemies</button>
+      <button id="clearEn">Clear enemies</button>
+      <button id="bot" aria-pressed="false">Autoplay: off</button>
+    </div>
+    <div class="stage" id="plStage"><canvas id="cvPlat"></canvas></div>
+    <div class="pad" id="pad">
+      <button data-k="left" aria-label="Run left">◀</button>
+      <button data-k="right" aria-label="Run right">▶</button>
+      <button data-k="jump" aria-label="Jump">JUMP</button>
+    </div>
+    <p class="note">Keyboard: arrow keys or A / D to run, space or W to jump. Jump on an enemy's head to squash it.</p>
+  </section>
+
+  <section class="results">
+    <h2>Results</h2>
+    <button id="copy" class="primary">Copy results</button>
+    <textarea id="out" readonly aria-label="Results summary" placeholder="Press Copy results after running some tests."></textarea>
+    <p class="note" id="copyMsg" aria-live="polite"></p>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pixi.js/7.4.2/pixi.min.js"></script>
+<script>
+"use strict";
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const fmt = (n) => Math.round(n).toLocaleString("en-US");
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const MAXN = 20000;
+  const PAL = ["#ff5d5d", "#ffa53a", "#ffd83d", "#4cd37b", "#33b8ff", "#8a6bff", "#ff6bd0", "#18c5b5"];
+  const PALN = PAL.map((h) => parseInt(h.slice(1), 16));
+
+  function rng(seed) {
+    return () => {
+      seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // ---------------------------------------------------------------- frame statistics (no allocation per frame)
+  class Stats {
+    constructor(n = 1500) { this.b = new Float32Array(n); this.t = new Float32Array(n); this.n = 0; this.i = 0; this.skip = true; }
+    reset() { this.n = 0; this.i = 0; this.skip = true; }
+    push(dt) {
+      if (this.skip) { this.skip = false; return; }
+      this.b[this.i] = dt; this.i = (this.i + 1) % this.b.length;
+      if (this.n < this.b.length) this.n++;
+    }
+    // Summary of the most recent frames, optionally limited to the last maxMs of wall time.
+    summary(maxMs = Infinity) {
+      const len = this.b.length; let sum = 0, cnt = 0;
+      for (let j = 0; j < this.n; j++) {
+        const v = this.b[(this.i - 1 - j + len) % len];
+        if (cnt > 0 && sum + v > maxMs) break;
+        sum += v; this.t[cnt++] = v;
+      }
+      if (!cnt) return { fps: 0, p95: 0, frames: 0 };
+      const s = this.t.subarray(0, cnt).sort();
+      return { fps: 1000 * cnt / sum, p95: s[Math.min(cnt - 1, Math.floor(cnt * 0.95))], frames: cnt };
+    }
+  }
+
+  // ---------------------------------------------------------------- theme colours for canvases
+  const theme = { stage: "#dde4e7", stageNum: 0xdde4e7, target: "#7f929b", sky1: "", sky2: "", hill1: "", hill2: "", ground: "", plat: "", ink: "#000", ver: 0 };
+  function readTheme() {
+    const cs = getComputedStyle(document.documentElement);
+    const g = (k) => cs.getPropertyValue(k).trim();
+    theme.stage = g("--stage"); theme.stageNum = parseInt(theme.stage.slice(1), 16) || 0;
+    theme.target = g("--target"); theme.ink = g("--ink");
+    theme.sky1 = g("--sky1"); theme.sky2 = g("--sky2"); theme.hill1 = g("--hill1"); theme.hill2 = g("--hill2");
+    theme.ground = g("--ground"); theme.plat = g("--plat"); theme.ver++;
+    if (sprite.onTheme) sprite.onTheme();
+  }
+
+  // ---------------------------------------------------------------- shared state
+  const results = { sprite: {}, spriteLive: {}, dragReal: null, dragSim: null, plat: {} };
+  const dev = { hz: 0, gpu: "n/a" };
+  let cur = null;
+  let refresh = { buf: new Float32Array(240), n: 0 };
+
+  function sizeCanvas(cv, cssW, cssH) {
+    const w = Math.max(1, Math.round(cssW * dpr)), h = Math.max(1, Math.round(cssH * dpr));
+    if (cv.width !== w) cv.width = w;
+    if (cv.height !== h) cv.height = h;
+    cv.style.width = cssW + "px"; cv.style.height = cssH + "px";
+  }
+
+  // ================================================================ 1. SPRITE STORM
+  const sprite = (() => {
+    const panel = $("#p-sprite"), stage = $("#spStage");
+    const cvC = $("#cvCanvas"), cvP = $("#cvPixi");
+    const ctx = cvC.getContext("2d");
+    const stats = new Stats();
+    const X = new Float32Array(MAXN), Y = new Float32Array(MAXN), VX = new Float32Array(MAXN), VY = new Float32Array(MAXN);
+    const R = new Float32Array(MAXN), VR = new Float32Array(MAXN), SZ = new Float32Array(MAXN), COL = new Uint8Array(MAXN);
+    let W = 600, H = 360, N = 1000, renderer = "canvas";
+    const slider = $("#nSlider"), nOut = $("#nOut");
+
+    // Texture atlas: 3 white shapes (tinted per sprite) + 1 colour "gem" texture. 64 px cells.
+    const atlas = document.createElement("canvas"); atlas.width = 256; atlas.height = 64;
+    (() => {
+      const a = atlas.getContext("2d");
+      a.fillStyle = "#fff";
+      a.beginPath(); a.rect(8, 8, 48, 48); a.fill();
+      a.beginPath(); a.arc(96, 32, 24, 0, 6.2832); a.fill();
+      a.beginPath(); a.moveTo(160, 6); a.lineTo(184, 58); a.lineTo(136, 58); a.closePath(); a.fill();
+      const g = a.createRadialGradient(222, 26, 4, 224, 32, 28);
+      g.addColorStop(0, "#fff7b0"); g.addColorStop(0.5, "#ff8a3d"); g.addColorStop(1, "#b3215e");
+      a.fillStyle = g; a.beginPath(); a.arc(224, 32, 26, 0, 6.2832); a.fill();
+      a.strokeStyle = "#fff"; a.lineWidth = 4; a.beginPath(); a.arc(224, 32, 14, 0.4, 2.2); a.stroke();
+    })();
+
+    (() => {
+      const r = rng(7);
+      for (let i = 0; i < MAXN; i++) {
+        X[i] = r() * 1000; Y[i] = r() * 600;
+        const a = r() * 6.2832, sp = 40 + r() * 180;
+        VX[i] = Math.cos(a) * sp; VY[i] = Math.sin(a) * sp;
+        R[i] = r() * 6.2832; VR[i] = (r() - 0.5) * 6; SZ[i] = 14 + r() * 22;
+        COL[i] = (i * 5 + (i >> 3)) % PAL.length;
+      }
+    })();
+
+    // ---- Pixi
+    const px = { app: null, tex: null, plain: null, fast: null, plainPool: [], fastPool: [], active: null, error: "" };
+    function pixiAvailable() { return typeof window.PIXI !== "undefined"; }
+    function initPixi() {
+      if (px.app) return true;
+      if (!pixiAvailable()) { px.error = "PixiJS did not load (no network?)."; return false; }
+      try {
+        const P = window.PIXI;
+        cvP.hidden = false;
+        const app = new P.Application({ view: cvP, width: W, height: H, resolution: dpr, autoDensity: true, antialias: false, backgroundColor: theme.stageNum, autoStart: false, powerPreference: "high-performance" });
+        const base = P.Texture.from(atlas).baseTexture;
+        px.tex = [0, 1, 2, 3].map((k) => new P.Texture(base, new P.Rectangle(k * 64, 0, 64, 64)));
+        px.plain = new P.Container();
+        px.fast = new P.ParticleContainer(MAXN, { vertices: false, position: true, rotation: true, uvs: true, tint: true });
+        px.app = app;
+        return true;
+      } catch (e) {
+        px.error = "PixiJS could not start: " + (e && e.message ? e.message : e);
+        return false;
+      }
+    }
+    function makeSprite(i) {
+      const s = new window.PIXI.Sprite(px.tex[i & 3]);
+      s.anchor.set(0.5); s.scale.set(SZ[i] / 64);
+      s.tint = (i & 3) === 3 ? 0xffffff : PALN[COL[i]];
+      return s;
+    }
+    function syncPool(pool, container, n) {
+      while (pool.length < n) pool.push(makeSprite(pool.length));
+      const have = container.children.length;
+      if (have < n) { for (let i = have; i < n; i++) container.addChild(pool[i]); }
+      else if (have > n) container.removeChildren(n);
+    }
+    function syncPixi() {
+      if (!px.app) return;
+      if (renderer === "pixi") syncPool(px.plainPool, px.plain, N);
+      else if (renderer === "pixifast") syncPool(px.fastPool, px.fast, N);
+    }
+
+    // ---- layout
+    function layout() {
+      W = Math.max(280, Math.floor(stage.clientWidth || 600));
+      H = Math.round(Math.min(Math.max(300, innerHeight * 0.5), 520));
+      sizeCanvas(cvC, W, H);
+      if (px.app) { px.app.renderer.resize(W, H); }
+      else { cvP.style.width = W + "px"; cvP.style.height = H + "px"; }
+    }
+
+    // ---- N and slider
+    const nFromSlider = (v) => { const n = 100 * Math.pow(MAXN / 100, v / 1000); const step = n < 1000 ? 10 : n < 5000 ? 100 : 500; return Math.min(MAXN, Math.max(100, Math.round(n / step) * step)); };
+    const sliderFromN = (n) => Math.round(1000 * Math.log(n / 100) / Math.log(MAXN / 100));
+    function setN(n) {
+      N = Math.min(MAXN, Math.max(100, Math.round(n)));
+      slider.value = sliderFromN(N); nOut.textContent = fmt(N);
+      syncPixi(); stats.reset();
+    }
+    slider.addEventListener("input", () => { if (!auto.on) setN(nFromSlider(Number(slider.value))); });
+    slider.value = sliderFromN(1000);
+
+    // ---- renderer switch
+    function setRenderer(id) {
+      if (id !== "canvas" && !initPixi()) { $("#autoMsg").textContent = px.error; return false; }
+      renderer = id;
+      cvC.hidden = id !== "canvas"; cvP.hidden = id === "canvas";
+      if (px.app) {
+        px.app.stage.removeChildren();
+        if (id === "pixi") px.app.stage.addChild(px.plain);
+        if (id === "pixifast") px.app.stage.addChild(px.fast);
+        px.app.renderer.background.color = theme.stageNum;
+      }
+      document.querySelectorAll("#rendSeg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.r === id)));
+      syncPixi(); stats.reset();
+      return true;
+    }
+    document.querySelectorAll("#rendSeg button").forEach((b) => b.addEventListener("click", () => { if (!auto.on) setRenderer(b.dataset.r); }));
+
+    // ---- simulation + render
+    function simulate(s) {
+      for (let i = 0; i < N; i++) {
+        let x = X[i] + VX[i] * s, y = Y[i] + VY[i] * s;
+        if (x < 0) { x = 0; VX[i] = Math.abs(VX[i]); } else if (x > W) { x = W; VX[i] = -Math.abs(VX[i]); }
+        if (y < 0) { y = 0; VY[i] = Math.abs(VY[i]); } else if (y > H) { y = H; VY[i] = -Math.abs(VY[i]); }
+        X[i] = x; Y[i] = y; R[i] += VR[i] * s;
+      }
+    }
+    function drawCanvas() {
+      const c = ctx;
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.fillStyle = theme.stage; c.fillRect(0, 0, cvC.width, cvC.height);
+      let last = -1;
+      for (let i = 0; i < N; i++) {
+        const r = R[i], co = Math.cos(r) * dpr, si = Math.sin(r) * dpr;
+        c.setTransform(co, si, -si, co, X[i] * dpr, Y[i] * dpr);
+        const h = SZ[i] * 0.5, k = i & 3;
+        if (k === 3) { c.drawImage(atlas, 192, 0, 64, 64, -h, -h, h * 2, h * 2); continue; }
+        if (COL[i] !== last) { c.fillStyle = PAL[COL[i]]; last = COL[i]; }
+        if (k === 0) c.fillRect(-h * 0.85, -h * 0.85, h * 1.7, h * 1.7);
+        else if (k === 1) { c.beginPath(); c.arc(0, 0, h * 0.85, 0, 6.2832); c.fill(); }
+        else { c.beginPath(); c.moveTo(0, -h); c.lineTo(h * 0.9, h * 0.8); c.lineTo(-h * 0.9, h * 0.8); c.closePath(); c.fill(); }
+      }
+    }
+    function drawPixi() {
+      const pool = renderer === "pixi" ? px.plainPool : px.fastPool;
+      for (let i = 0; i < N; i++) { const s = pool[i]; s.x = X[i]; s.y = Y[i]; s.rotation = R[i]; }
+      px.app.renderer.render(px.app.stage);
+    }
+
+    // ---- auto test
+    const auto = { on: false, queue: [], id: "", phase: "", t0: 0, n: 0, lo: 0, hi: 0, mode: "ramp", bis: 0, bestFps: 0, bestP95: 0 };
+    const NAMES = { canvas: "Canvas 2D", pixi: "PixiJS sprites", pixifast: "PixiJS particles" };
+    function autoStart(ids) {
+      auto.queue = ids.slice(); auto.on = true;
+      $("#autoStop").hidden = false; $("#autoAll").disabled = $("#autoOne").disabled = slider.disabled = true;
+      autoNext();
+    }
+    function autoNext() {
+      const id = auto.queue.shift();
+      if (!id) return autoEnd("Auto test finished. Press Copy results below.");
+      if (!setRenderer(id)) { results.sprite[id] = { max: null, note: px.error }; return autoNext(); }
+      auto.id = id; auto.lo = 0; auto.hi = 0; auto.mode = "ramp"; auto.bis = 0; auto.bestFps = 0; auto.bestP95 = 0;
+      autoTry(200);
+    }
+    function autoTry(n) { auto.n = n; setN(n); auto.phase = "warm"; auto.t0 = performance.now(); $("#autoMsg").textContent = `Testing ${NAMES[auto.id]} at ${fmt(n)} sprites…`; }
+    function autoFinish() {
+      results.sprite[auto.id] = { max: auto.lo, fps: auto.bestFps, p95: auto.bestP95 };
+      autoNext();
+    }
+    function autoEnd(msg) {
+      auto.on = false; auto.queue = [];
+      $("#autoStop").hidden = true; $("#autoAll").disabled = $("#autoOne").disabled = slider.disabled = false;
+      $("#autoMsg").textContent = msg;
+    }
+    function autoTick(now) {
+      if (!auto.on) return;
+      if (auto.phase === "warm") { if (now - auto.t0 > 500) { stats.reset(); auto.phase = "measure"; auto.t0 = now; } return; }
+      if (now - auto.t0 < 1200) return;
+      const s = stats.summary(), pass = s.fps >= 55;
+      if (pass) { auto.lo = auto.n; auto.bestFps = s.fps; auto.bestP95 = s.p95; }
+      if (auto.mode === "ramp") {
+        if (pass) { if (auto.n >= MAXN) return autoFinish(); return autoTry(Math.min(MAXN, Math.round(auto.n * 1.35))); }
+        auto.hi = auto.n; auto.mode = "bisect";
+      } else { if (!pass) auto.hi = auto.n; auto.bis++; }
+      if (auto.bis >= 2 || auto.hi - auto.lo <= Math.max(20, auto.lo * 0.05)) return autoFinish();
+      autoTry(Math.max(100, Math.round((auto.lo + auto.hi) / 2)));
+    }
+    $("#autoAll").addEventListener("click", () => autoStart(pixiAvailable() ? ["canvas", "pixi", "pixifast"] : ["canvas"]));
+    $("#autoOne").addEventListener("click", () => autoStart([renderer]));
+    $("#autoStop").addEventListener("click", () => autoEnd("Stopped."));
+
+    return {
+      panel, stats,
+      onTheme() { if (px.app) px.app.renderer.background.color = theme.stageNum; },
+      enter() { layout(); stats.reset(); },
+      leave() { if (auto.on) autoEnd("Stopped because you left the tab."); },
+      resize() { layout(); },
+      frame(now, dt) {
+        stats.push(dt);
+        simulate(Math.min(dt, 50) / 1000);
+        if (renderer === "canvas") drawCanvas(); else drawPixi();
+        autoTick(now);
+      },
+      live() {
+        const s = stats.summary(2000);
+        if (s.frames >= 30) results.spriteLive[renderer] = { n: N, fps: s.fps, p95: s.p95 };
+        return { ...s, label: "Sprites", extra: fmt(N) };
+      },
+      names: NAMES,
+    };
+  })();
+
+  // ================================================================ 2. DRAG BOARD
+  const drag = (() => {
+    const panel = $("#p-drag"), stage = $("#dgStage"), cv = $("#cvDrag"), ctx = cv.getContext("2d");
+    const dragStats = new Stats(), idleStats = new Stats();
+    const COUNT = 200, S = 40, SNAP = 64, NT = 10;
+    const ix = new Float32Array(COUNT), iy = new Float32Array(COUNT), ic = new Uint8Array(COUNT);
+    const tx = new Float32Array(COUNT), ty = new Float32Array(COUNT), snapping = new Uint8Array(COUNT), lifted = new Uint8Array(COUNT);
+    const ord = new Uint16Array(COUNT);
+    const tgx = new Float32Array(NT), tgy = new Float32Array(NT);
+    let W = 600, H = 400, TS = 56;
+    const ptrs = new Map();
+    const sim = { on: false, t0: 0, ids: [], cx: 0, cy: 0 };
+    const hasRR = typeof ctx.roundRect === "function";
+
+    function layoutTargets() {
+      const gap = W / NT; TS = Math.max(22, Math.min(56, gap - 6));
+      for (let t = 0; t < NT; t++) { tgx[t] = gap * (t + 0.5); tgy[t] = 44; }
+    }
+    function scatter() {
+      const r = rng(Date.now() & 0xffff);
+      for (let i = 0; i < COUNT; i++) {
+        ord[i] = i; ic[i] = i % PAL.length; snapping[i] = 0; lifted[i] = 0;
+        ix[i] = S + r() * (W - 2 * S); iy[i] = 100 + S + r() * Math.max(10, H - 100 - 2 * S);
+      }
+    }
+    function layout() {
+      const oldW = W;
+      W = Math.max(280, Math.floor(stage.clientWidth || 600));
+      H = Math.round(Math.min(Math.max(340, innerHeight * 0.55), 560));
+      sizeCanvas(cv, W, H); layoutTargets();
+      if (oldW !== W) scatter();
+    }
+    const local = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * (W / r.width), (e.clientY - r.top) * (H / r.height)]; };
+    function hit(x, y) {
+      for (let k = COUNT - 1; k >= 0; k--) { const i = ord[k]; if (Math.abs(x - ix[i]) <= S / 2 + 4 && Math.abs(y - iy[i]) <= S / 2 + 4) return i; }
+      return -1;
+    }
+    function toFront(i) {
+      let k = 0; while (ord[k] !== i) k++;
+      for (; k < COUNT - 1; k++) ord[k] = ord[k + 1];
+      ord[COUNT - 1] = i;
+    }
+    function release(i) {
+      lifted[i] = 0; let best = -1, bd = SNAP * SNAP;
+      for (let t = 0; t < NT; t++) { const dx = ix[i] - tgx[t], dy = iy[i] - tgy[t], d = dx * dx + dy * dy; if (d < bd) { bd = d; best = t; } }
+      if (best >= 0) { tx[i] = tgx[best]; ty[i] = tgy[best]; snapping[i] = 1; }
+    }
+    function snapshotReal() {
+      const s = dragStats.summary(); if (s.frames >= 20) results.dragReal = s;
+    }
+    cv.addEventListener("pointerdown", (e) => {
+      if (sim.on) return;
+      const [x, y] = local(e), i = hit(x, y); if (i < 0) return;
+      e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+      if (ptrs.size === 0) dragStats.reset();
+      ptrs.set(e.pointerId, { i, dx: x - ix[i], dy: y - iy[i] });
+      snapping[i] = 0; lifted[i] = 1; toFront(i);
+    });
+    cv.addEventListener("pointermove", (e) => {
+      const p = ptrs.get(e.pointerId); if (!p) return; e.preventDefault();
+      const [x, y] = local(e);
+      ix[p.i] = Math.min(W - S / 2, Math.max(S / 2, x - p.dx)); iy[p.i] = Math.min(H - S / 2, Math.max(S / 2, y - p.dy));
+    });
+    const up = (e) => {
+      const p = ptrs.get(e.pointerId); if (!p) return;
+      ptrs.delete(e.pointerId); release(p.i);
+      if (ptrs.size === 0) snapshotReal();
+    };
+    cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+    cv.addEventListener("contextmenu", (e) => e.preventDefault());
+
+    $("#dragReset").addEventListener("click", () => { if (!sim.on) { ptrs.clear(); scatter(); idleStats.reset(); } });
+    $("#dragSim").addEventListener("click", () => {
+      if (sim.on) return;
+      ptrs.clear(); sim.on = true; sim.t0 = performance.now(); sim.ids = [];
+      for (let k = 0; k < 5; k++) { const i = ord[COUNT - 1 - k]; sim.ids.push(i); snapping[i] = 0; lifted[i] = 1; }
+      sim.cx = W / 2; sim.cy = H / 2 + 30;
+      dragStats.reset(); $("#dragSim").disabled = true; $("#dragMsg").textContent = "Simulating five fingers dragging for 8 seconds…";
+    });
+    function simStep(now) {
+      if (!sim.on) return;
+      const t = (now - sim.t0) / 1000;
+      if (t > 8) {
+        sim.on = false; sim.ids.forEach(release); results.dragSim = dragStats.summary();
+        $("#dragSim").disabled = false; $("#dragMsg").textContent = "Simulation done. Drag tiles yourself for the real thing.";
+        return;
+      }
+      for (let k = 0; k < sim.ids.length; k++) {
+        const i = sim.ids[k];
+        ix[i] = sim.cx + Math.sin(t * (1.1 + k * 0.23) + k) * (W * 0.38);
+        iy[i] = sim.cy + Math.cos(t * (0.9 + k * 0.17) + k * 2) * (H * 0.3);
+      }
+    }
+    function rrect(c, x, y, w, h, r) { if (hasRR) { c.beginPath(); c.roundRect(x, y, w, h, r); } else { c.beginPath(); c.rect(x, y, w, h); } }
+    function draw() {
+      const c = ctx;
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.fillStyle = theme.stage; c.fillRect(0, 0, W, H);
+      c.strokeStyle = theme.target; c.lineWidth = 2; c.setLineDash([6, 5]);
+      for (let t = 0; t < NT; t++) { rrect(c, tgx[t] - TS / 2, tgy[t] - TS / 2, TS, TS, 8); c.stroke(); }
+      c.setLineDash([]);
+      for (let k = 0; k < COUNT; k++) {
+        const i = ord[k];
+        if (snapping[i]) {
+          const a = 1 - Math.exp(-lastDt / 70);
+          ix[i] += (tx[i] - ix[i]) * a; iy[i] += (ty[i] - iy[i]) * a;
+          if (Math.abs(tx[i] - ix[i]) + Math.abs(ty[i] - iy[i]) < 0.4) { ix[i] = tx[i]; iy[i] = ty[i]; snapping[i] = 0; }
+        }
+        const x = ix[i] - S / 2, y = iy[i] - S / 2;
+        if (lifted[i]) { c.fillStyle = "rgba(0,0,0,.28)"; rrect(c, x + 3, y + 6, S, S, 9); c.fill(); }
+        c.fillStyle = PAL[ic[i]]; rrect(c, x, y, S, S, 9); c.fill();
+        c.fillStyle = "rgba(255,255,255,.35)"; c.fillRect(x + 6, y + 6, S - 12, 6);
+      }
+    }
+    let lastDt = 16;
+    return {
+      panel, stats: dragStats,
+      enter() { layout(); if (!ord[1]) scatter(); dragStats.reset(); idleStats.reset(); },
+      leave() { ptrs.clear(); sim.on = false; $("#dragSim").disabled = false; },
+      resize() { layout(); },
+      frame(now, dt) {
+        lastDt = Math.min(dt, 100);
+        (ptrs.size > 0 || sim.on ? dragStats : idleStats).push(dt);
+        simStep(now); draw();
+      },
+      live() {
+        const dragging = ptrs.size > 0 || sim.on;
+        const s = dragging ? dragStats.summary(2000) : (dragStats.n > 30 ? dragStats.summary() : idleStats.summary(2000));
+        const lab = dragging ? "dragging" : dragStats.n > 30 ? "last drag" : "idle";
+        return { ...s, label: "State", extra: lab + " · " + (ptrs.size || (sim.on ? 5 : 0)) + " fingers" };
+      },
+    };
+  })();
+
+  // ================================================================ 3. PLATFORMER
+  const plat = (() => {
+    const panel = $("#p-plat"), stage = $("#plStage"), cv = $("#cvPlat"), ctx = cv.getContext("2d");
+    const stats = new Stats();
+    const VW = 640, VH = 360, WORLD = 8000, GRAV = 2200, JUMP = 820, RUN = 320;
+    let k = 1;
+    // level
+    const P = [];
+    (() => {
+      const r = rng(42); let x = -200;
+      while (x < WORLD) {
+        const len = r() < 0.3 ? 220 + r() * 200 : 420 + r() * 500;
+        P.push({ x, y: 300, w: len, h: 80 });
+        if (r() < 0.75) { const fw = 90 + r() * 110; P.push({ x: x + r() * Math.max(10, len - fw), y: r() < 0.55 ? 215 : 165, w: fw, h: 26 }); }
+        const gap = r() < 0.85 ? 70 + r() * 70 : 0;
+        if (gap > 0 && r() < 0.5) P.push({ x: x + len + 10, y: 215, w: Math.max(40, gap - 20), h: 26 });
+        x += len + gap;
+      }
+      P.sort((a, b) => a.x - b.x);
+    })();
+    function solidAt(px, py) {
+      for (let i = 0; i < P.length; i++) { const p = P[i]; if (p.x > px) break; if (px < p.x + p.w && py >= p.y && py < p.y + p.h) return true; }
+      return false;
+    }
+    // Moves body b by its velocity and resolves against platforms (x first, then y).
+    function move(b, dt) {
+      b.hitWall = false;
+      b.x += b.vx * dt;
+      for (let i = 0; i < P.length; i++) {
+        const p = P[i]; if (p.x > b.x + b.w) break; if (p.x + p.w <= b.x) continue;
+        if (b.y + b.h > p.y && b.y < p.y + p.h) {
+          if (b.vx > 0) b.x = p.x - b.w; else if (b.vx < 0) b.x = p.x + p.w;
+          b.vx = 0; b.hitWall = true;
+        }
+      }
+      b.vy = Math.min(b.vy + GRAV * dt, 900);
+      b.y += b.vy * dt; b.onGround = false;
+      for (let i = 0; i < P.length; i++) {
+        const p = P[i]; if (p.x > b.x + b.w) break; if (p.x + p.w <= b.x) continue;
+        if (b.x + b.w > p.x && b.x < p.x + p.w && b.y + b.h > p.y && b.y < p.y + p.h) {
+          if (b.vy > 0) { b.y = p.y - b.h; b.onGround = true; } else b.y = p.y + p.h;
+          b.vy = 0;
+        }
+      }
+    }
+    const pl = { x: 60, y: 200, w: 26, h: 40, vx: 0, vy: 0, onGround: false, hitWall: false, face: 1, hurt: 0, safeX: 60, safeY: 200 };
+    const input = { left: false, right: false, jump: false }, keys = { left: false, right: false, jump: false }, touch = { left: false, right: false, jump: false };
+    let level = 0, enemies = [], cam = 0, coyote = 0, jumpBuf = 0, prevJump = false, bot = false, botJump = 0, squashed = 0, t = 0;
+
+    function spawn(n) {
+      const r = rng((Date.now() & 0xffff) + enemies.length);
+      const c = P.filter((p) => p.x + p.w > pl.x - 300 && p.x < pl.x + 1800 && p.w > 60);
+      for (let i = 0; i < n; i++) {
+        const p = c[Math.floor(r() * c.length)];
+        enemies.push({ x: p.x + r() * (p.w - 30), y: p.y - 30, w: 26, h: 24, dir: r() < 0.5 ? -1 : 1, sp: 50 + r() * 60, vx: 0, vy: 0, onGround: false, hitWall: false, hue: Math.floor(r() * PAL.length) });
+      }
+      level = enemies.length; stats.reset();
+    }
+    $("#spawn").addEventListener("click", () => spawn(50));
+    $("#clearEn").addEventListener("click", () => { enemies = []; level = 0; stats.reset(); });
+    $("#bot").addEventListener("click", () => { bot = !bot; $("#bot").setAttribute("aria-pressed", String(bot)); $("#bot").textContent = "Autoplay: " + (bot ? "on" : "off"); });
+
+    // input
+    const KEYMAP = { ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", Space: "jump", ArrowUp: "jump", KeyW: "jump" };
+    addEventListener("keydown", (e) => { const m = KEYMAP[e.code]; if (m && cur === plat) { keys[m] = true; e.preventDefault(); } });
+    addEventListener("keyup", (e) => { const m = KEYMAP[e.code]; if (m) keys[m] = false; });
+    addEventListener("blur", () => { keys.left = keys.right = keys.jump = false; });
+    document.querySelectorAll("#pad button").forEach((b) => {
+      const key = b.dataset.k;
+      const set = (v) => { touch[key] = v; b.classList.toggle("down", v); };
+      b.addEventListener("pointerdown", (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (_) {} set(true); });
+      ["pointerup", "pointercancel", "lostpointercapture"].forEach((ev) => b.addEventListener(ev, () => set(false)));
+      b.addEventListener("contextmenu", (e) => e.preventDefault());
+    });
+
+    function layout() {
+      const w = Math.floor(stage.clientWidth || 600);
+      const cssW = Math.min(w, Math.floor(innerHeight * 0.55 * 16 / 9));
+      const cssH = Math.round(cssW * 9 / 16);
+      sizeCanvas(cv, cssW, cssH); cv.style.margin = "0 auto";
+      k = cv.width / VW;
+    }
+
+    function think(dt) {
+      if (bot) {
+        input.left = false; input.right = true;
+        const gapAhead = !solidAt(pl.x + pl.w + 28, pl.y + pl.h + 8);
+        let enemyAhead = false;
+        for (let i = 0; i < enemies.length; i++) { const e = enemies[i], dx = e.x - pl.x; if (dx > 10 && dx < 80 && Math.abs(e.y - pl.y) < 40) { enemyAhead = true; break; } }
+        if (pl.onGround && (gapAhead || pl.hitWall || enemyAhead)) botJump = 0.3;
+        input.jump = botJump > 0; botJump -= dt;
+        if (pl.x > WORLD - 300) { pl.x = 40; pl.y = 150; pl.vy = 0; }
+      } else {
+        input.left = keys.left || touch.left; input.right = keys.right || touch.right; input.jump = keys.jump || touch.jump;
+      }
+    }
+    function step(dt) {
+      t += dt; think(dt);
+      const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+      const a = (pl.onGround ? 2600 : 1600) * dt, want = dir * RUN;
+      pl.vx += Math.max(-a, Math.min(a, want - pl.vx));
+      if (dir) pl.face = dir;
+      coyote = pl.onGround ? 0.1 : coyote - dt;
+      if (input.jump && !prevJump) jumpBuf = 0.12; else jumpBuf -= dt;
+      prevJump = input.jump;
+      if (jumpBuf > 0 && coyote > 0) { pl.vy = -JUMP; jumpBuf = 0; coyote = 0; }
+      if (!input.jump && pl.vy < -300) pl.vy = -300;
+      pl.hurt -= dt;
+      move(pl, dt);
+      if (pl.x < 0) { pl.x = 0; pl.vx = 0; }
+      if (pl.onGround && pl.x > 0) { pl.safeX = pl.x; pl.safeY = pl.y; }
+      if (pl.y > 440) { pl.x = pl.safeX; pl.y = pl.safeY - 20; pl.vx = pl.vy = 0; }
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        if (e.hitWall || (e.onGround && !solidAt(e.x + (e.dir > 0 ? e.w + 4 : -4), e.y + e.h + 4))) e.dir = -e.dir;
+        e.vx = e.dir * e.sp;
+        move(e, dt);
+        if (e.y > 500) { enemies.splice(i, 1); continue; }
+        if (pl.x < e.x + e.w && pl.x + pl.w > e.x && pl.y < e.y + e.h && pl.y + pl.h > e.y) {
+          if (pl.vy > 0 && pl.y + pl.h - e.y < 22) { enemies.splice(i, 1); pl.vy = -520; squashed++; }
+          else if (pl.hurt <= 0) { pl.hurt = 0.6; pl.vx = (pl.x < e.x ? -1 : 1) * 320; pl.vy = -300; }
+        }
+      }
+      const target = Math.min(WORLD - VW, Math.max(0, pl.x - VW * 0.4));
+      cam += (target - cam) * Math.min(1, dt * 6);
+    }
+
+    let skyVer = -1, sky = null;
+    function layer(c, par, color, base, amp, wl) {
+      c.fillStyle = color; c.beginPath(); c.moveTo(0, VH);
+      const off = cam * par;
+      for (let x = 0; x <= VW + 16; x += 16) c.lineTo(x, base + Math.sin((x + off) / wl * 6.2832) * amp * 0.5 + Math.sin((x + off) / (wl * 0.37)) * amp * 0.25);
+      c.lineTo(VW + 16, VH); c.closePath(); c.fill();
+    }
+    function draw() {
+      const c = ctx;
+      c.setTransform(k, 0, 0, k, 0, 0);
+      if (skyVer !== theme.ver) { sky = c.createLinearGradient(0, 0, 0, VH); sky.addColorStop(0, theme.sky1); sky.addColorStop(1, theme.sky2); skyVer = theme.ver; }
+      c.fillStyle = sky; c.fillRect(0, 0, VW, VH);
+      layer(c, 0.2, theme.hill1, 230, 60, 380); layer(c, 0.45, theme.hill2, 270, 40, 260);
+      for (let i = 0; i < P.length; i++) {
+        const p = P[i]; if (p.x > cam + VW) break; if (p.x + p.w < cam) continue;
+        c.fillStyle = theme.ground; c.fillRect(p.x - cam, p.y, p.w, p.h);
+        c.fillStyle = theme.plat; c.fillRect(p.x - cam, p.y, p.w, 6);
+      }
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i], x = e.x - cam; if (x > VW || x + e.w < 0) continue;
+        c.fillStyle = PAL[e.hue]; c.fillRect(x, e.y + 3, e.w, e.h - 3);
+        c.fillRect(x + 3, e.y, e.w - 6, 5);
+        c.fillStyle = "#fff"; c.fillRect(x + 5, e.y + 8, 6, 6); c.fillRect(x + 15, e.y + 8, 6, 6);
+        c.fillStyle = "#111"; const o = e.vx > 0 ? 2 : 0; c.fillRect(x + 6 + o, e.y + 10, 3, 3); c.fillRect(x + 16 + o, e.y + 10, 3, 3);
+      }
+      if (pl.hurt <= 0 || ((t * 20) | 0) % 2) {
+        const x = pl.x - cam;
+        c.fillStyle = "#ff5d5d"; c.fillRect(x, pl.y + 10, pl.w, pl.h - 10);
+        c.fillStyle = "#ffd5b8"; c.fillRect(x + 2, pl.y, pl.w - 4, 16);
+        c.fillStyle = "#222"; c.fillRect(x + (pl.face > 0 ? 15 : 5), pl.y + 5, 5, 5);
+      }
+      c.fillStyle = theme.ink; c.font = "bold 12px system-ui, sans-serif";
+      c.fillText(`${enemies.length} enemies · ${Math.round(pl.x / 10)} m · squashed ${squashed}`, 8, 16);
+    }
+
+    return {
+      panel, stats,
+      enter() { layout(); stats.reset(); },
+      leave() { touch.left = touch.right = touch.jump = false; },
+      resize() { layout(); },
+      frame(now, dt) {
+        stats.push(dt);
+        const s = Math.min(dt, 25) / 1000;
+        step(s); draw();
+      },
+      live() {
+        const s = stats.summary(2000);
+        if (s.frames >= 60) results.plat[level] = { fps: s.fps, p95: s.p95 };
+        return { ...s, label: "Enemies", extra: String(enemies.length) };
+      },
+    };
+  })();
+
+  // ================================================================ main loop, tabs, readout
+  const tabsMap = { sprite, drag, plat };
+  function showTab(id) {
+    const next = tabsMap[id]; if (next === cur) return;
+    if (cur) { cur.leave(); cur.panel.hidden = true; }
+    cur = next; cur.panel.hidden = false;
+    document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === id)));
+    cur.enter(); lastReadout = 0;
+  }
+  document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+  let lastReadout = 0, last = 0;
+  function readout(now) {
+    if (now - lastReadout < 250) return; lastReadout = now;
+    const s = cur.live();
+    const f = $("#mFps");
+    f.textContent = s.frames ? s.fps.toFixed(1) : "–";
+    f.className = !s.frames ? "" : s.fps >= 55 ? "good" : s.fps >= 40 ? "warn" : "bad";
+    $("#mP95").textContent = s.frames ? s.p95.toFixed(1) + " ms" : "–";
+    $("#mFrames").textContent = s.frames ? String(s.frames) : "–";
+    $("#mExtraL").textContent = s.label; $("#mExtra").textContent = s.extra;
+  }
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if (!last) { last = now; return; }
+    const dt = now - last; last = now;
+    if (refresh.n < refresh.buf.length) {
+      refresh.buf[refresh.n++] = dt;
+      if (refresh.n === refresh.buf.length) { const s = refresh.buf.slice().sort(); dev.hz = 1000 / s[s.length >> 1]; renderDevice(); }
+    }
+    cur.frame(now, dt);
+    readout(now);
+  }
+  document.addEventListener("visibilitychange", () => { last = 0; Object.values(tabsMap).forEach((t) => t.stats.reset()); });
+  let rt = 0;
+  addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => cur.resize(), 120); });
+  if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", readTheme);
+  new MutationObserver(readTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+  // ---- device line
+  function deviceLine() {
+    return `${navigator.userAgent} | screen ${screen.width}x${screen.height} | viewport ${innerWidth}x${innerHeight} | dpr ${window.devicePixelRatio || 1}` +
+      (dev.hz ? ` | ~${Math.round(dev.hz)} Hz` : "") + (navigator.hardwareConcurrency ? ` | ${navigator.hardwareConcurrency} cores` : "") + ` | GPU ${dev.gpu}`;
+  }
+  function renderDevice() { $("#dev").textContent = deviceLine(); }
+  try {
+    const gl = document.createElement("canvas").getContext("webgl");
+    if (gl) { const e = gl.getExtension("WEBGL_debug_renderer_info"); dev.gpu = e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : "webgl (name hidden)"; }
+    else dev.gpu = "no WebGL";
+  } catch (_) {}
+
+  // ---- report
+  const f1 = (n) => n.toFixed(1);
+  function report() {
+    sprite.live(); drag.live(); plat.live();
+    const L = [];
+    L.push("PERF LAB v1");
+    L.push("Device: " + deviceLine());
+    L.push("PixiJS: " + (typeof window.PIXI !== "undefined" ? "loaded " + (window.PIXI.VERSION || "") : "not loaded"));
+    L.push("");
+    L.push("1. Sprite storm (Canvas 2D vs WebGL; pass = 55+ fps)");
+    const ids = ["canvas", "pixi", "pixifast"]; let any = false;
+    for (const id of ids) {
+      const a = results.sprite[id], m = results.spriteLive[id], nm = sprite.names[id];
+      if (a) { any = true; L.push(a.max === null ? `  ${nm}: not run (${a.note})` : `  ${nm}: max N at 55 fps = ${a.max === 0 ? "under 100" : fmt(a.max)}` + (a.max ? ` (p95 ${f1(a.p95)} ms, ${f1(a.fps)} fps there)` : "")); }
+      if (m) { any = true; L.push(`  ${nm}: last live run N=${fmt(m.n)} -> ${f1(m.fps)} fps, p95 ${f1(m.p95)} ms`); }
+    }
+    if (!any) L.push("  (not run)");
+    L.push("");
+    L.push("2. Drag board (200 tiles)");
+    L.push(results.dragReal ? `  Real drag: ${f1(results.dragReal.fps)} fps, p95 ${f1(results.dragReal.p95)} ms (${results.dragReal.frames} frames)` : "  Real drag: (not run)");
+    L.push(results.dragSim ? `  Simulated 5 fingers: ${f1(results.dragSim.fps)} fps, p95 ${f1(results.dragSim.p95)} ms (${results.dragSim.frames} frames)` : "  Simulated 5 fingers: (not run)");
+    L.push("");
+    L.push("3. Platformer");
+    const ks = Object.keys(results.plat).map(Number).sort((a, b) => a - b);
+    if (!ks.length) L.push("  (not run)");
+    for (const n of ks) L.push(`  ${n} enemies at spawn: ${f1(results.plat[n].fps)} fps, p95 ${f1(results.plat[n].p95)} ms`);
+    return L.join("\n");
+  }
+  $("#copy").addEventListener("click", async () => {
+    const text = report(), out = $("#out"), msg = $("#copyMsg");
+    out.value = text;
+    try { await navigator.clipboard.writeText(text); msg.textContent = "Copied. Paste it into the chat."; }
+    catch (_) {
+      out.focus(); out.select();
+      let ok = false; try { ok = document.execCommand("copy"); } catch (__) {}
+      msg.textContent = ok ? "Copied. Paste it into the chat." : "Select the text above and copy it by hand.";
+    }
+  });
+
+  readTheme(); renderDevice();
+  showTab("sprite");
+  window.__perfLab = { report, sprite, drag, plat, results };
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
