@@ -162,7 +162,9 @@ textarea { width: 100%; min-height: 150px; font: 500 12px/1.45 var(--font-num); 
   </section>
 </main>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pixi.js/7.4.2/pixi.min.js"></script>
+<!-- PixiJS: a local copy at vendor/pixi.min.js wins (the offline Android player bundles one); otherwise the CDN. -->
+<script src="vendor/pixi.min.js"></script>
+<script>window.PIXI || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/pixi.js/7.4.2/pixi.min.js"><\/script>');</script>
 <script>
 "use strict";
 (() => {

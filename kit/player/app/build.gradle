@@ -1,0 +1,49 @@
+// Build inputs (all optional), passed as -Pname=value:
+//   gameDir      game folder to bundle, relative to the repo root   (default kit/web/starter)
+//   perf         true = also vendor PixiJS 7.4.2 for the Perf Lab    (default false)
+//   playerLabel  name under the app icon                            (default "Game")
+//   appId        Android application id                             (default io.xogame.player)
+//   pinScreen    true = ask Android to pin the screen on launch     (default false; unverified on Fire OS)
+plugins {
+    id "com.android.application"
+}
+
+def gameDir     = findProperty("gameDir") ?: "kit/web/starter"
+def perf        = (findProperty("perf") ?: "false") == "true"
+def label       = findProperty("playerLabel") ?: "Game"
+def pinScreen   = (findProperty("pinScreen") ?: "false") == "true"
+def stageOutput = layout.buildDirectory.dir("stage")   // contains game/, which becomes assets/game/
+
+android {
+    namespace "io.xogame.player"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId findProperty("appId") ?: "io.xogame.player"
+        minSdk 22          // Fire OS 5 and newer
+        targetSdk 34
+        versionCode 1
+        versionName "0.1"
+        resValue "string", "app_name", label
+        buildConfigField "boolean", "PIN_SCREEN", pinScreen.toString()
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main.assets.srcDir stageOutput
+    lint { abortOnError true }
+}
+
+dependencies {
+    implementation "androidx.webkit:webkit:1.12.1"
+    testImplementation "junit:junit:4.13.2"
+}
+
+// Copy the game (plus kit.js and, for perf, PixiJS) into build/stage/game before packaging.
+tasks.register("stageGame", Exec) {
+    def repoRoot = rootDir.parentFile.parentFile
+    commandLine "bash", "${rootDir}/tools/stage-game.sh", "${repoRoot}/${gameDir}", stageOutput.get().dir("game").asFile.path, perf ? "--perf" : "--no-perf"
+}
+tasks.named("preBuild") { dependsOn "stageGame" }
