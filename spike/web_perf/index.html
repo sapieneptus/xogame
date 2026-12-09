@@ -124,7 +124,7 @@ textarea { width: 100%; min-height: 150px; font: 500 12px/1.45 var(--font-num); 
       <button id="autoOne">Auto test: this renderer</button>
       <button id="autoStop" hidden>Stop</button>
     </div>
-    <p class="note" id="autoMsg" aria-live="polite">Auto test raises the sprite count until the frame rate drops under 55, then narrows in. About 30 s per renderer. Keep the screen awake and the tab in front.</p>
+    <p class="note" id="autoMsg" aria-live="polite">Auto test raises the sprite count until the frame rate drops under the pass line (55 fps on a 60 Hz screen, about 92% of the refresh rate on faster screens), then narrows in. Allow 30 to 60 s per renderer. Keep the screen awake and the tab in front.</p>
     <div class="stage" id="spStage"><canvas id="cvCanvas"></canvas><canvas id="cvPixi" hidden></canvas></div>
   </section>
 
@@ -169,7 +169,7 @@ textarea { width: 100%; min-height: 150px; font: 500 12px/1.45 var(--font-num); 
   const $ = (s) => document.querySelector(s);
   const fmt = (n) => Math.round(n).toLocaleString("en-US");
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const MAXN = 20000;
+  const MAXN = 100000;
   const PAL = ["#ff5d5d", "#ffa53a", "#ffd83d", "#4cd37b", "#33b8ff", "#8a6bff", "#ff6bd0", "#18c5b5"];
   const PALN = PAL.map((h) => parseInt(h.slice(1), 16));
 
@@ -221,7 +221,22 @@ textarea { width: 100%; min-height: 150px; font: 500 12px/1.45 var(--font-num); 
   const results = { sprite: {}, spriteLive: {}, dragReal: null, dragSim: null, plat: {} };
   const dev = { hz: 0, gpu: "n/a" };
   let cur = null;
-  let refresh = { buf: new Float32Array(240), n: 0 };
+  // Refresh-rate estimate: the best (lowest) median frame time over 60-frame windows, so a slow start or heavy load cannot drag it down.
+  const hzState = { buf: new Float32Array(60), n: 0, seen: 0, best: Infinity };
+  function hzTick(dt) {
+    if (++hzState.seen <= 30) return;
+    hzState.buf[hzState.n++] = dt;
+    if (hzState.n < 60) return;
+    hzState.n = 0;
+    const med = hzState.buf.slice().sort()[30];
+    if (med >= hzState.best) return;
+    hzState.best = med;
+    let r = 1000 / med;
+    for (const c of [30, 48, 50, 60, 72, 90, 100, 120, 144, 165]) if (Math.abs(r - c) / c < 0.07) { r = c; break; }
+    if (r !== dev.hz) { dev.hz = r; renderDevice(); }
+  }
+  // Pass line for the sprite test: 55 fps on 60 Hz screens, about 92% of the refresh rate on faster or slower screens.
+  function passFps() { const h = dev.hz; return !h ? 55 : h >= 100 ? Math.round(h * 0.92) : h >= 50 ? 55 : Math.round(h * 0.9); }
 
   function sizeCanvas(cv, cssW, cssH) {
     const w = Math.max(1, Math.round(cssW * dpr)), h = Math.max(1, Math.round(cssH * dpr));
@@ -315,7 +330,7 @@ textarea { width: 100%; min-height: 150px; font: 500 12px/1.45 var(--font-num); 
     }
 
     // ---- N and slider
-    const nFromSlider = (v) => { const n = 100 * Math.pow(MAXN / 100, v / 1000); const step = n < 1000 ? 10 : n < 5000 ? 100 : 500; return Math.min(MAXN, Math.max(100, Math.round(n / step) * step)); };
+    const nFromSlider = (v) => { const n = 100 * Math.pow(MAXN / 100, v / 1000); const step = n < 1000 ? 10 : n < 5000 ? 100 : n < 20000 ? 500 : 1000; return Math.min(MAXN, Math.max(100, Math.round(n / step) * step)); };
     const sliderFromN = (n) => Math.round(1000 * Math.log(n / 100) / Math.log(MAXN / 100));
     function setN(n) {
       N = Math.min(MAXN, Math.max(100, Math.round(n)));
@@ -374,10 +389,10 @@ textarea { width: 100%; min-height: 150px; font: 500 12px/1.45 var(--font-num); 
     }
 
     // ---- auto test
-    const auto = { on: false, queue: [], id: "", phase: "", t0: 0, n: 0, lo: 0, hi: 0, mode: "ramp", bis: 0, bestFps: 0, bestP95: 0 };
+    const auto = { on: false, queue: [], id: "", phase: "", t0: 0, n: 0, lo: 0, hi: 0, mode: "ramp", bis: 0, bestFps: 0, bestP95: 0, line: 55 };
     const NAMES = { canvas: "Canvas 2D", pixi: "PixiJS sprites", pixifast: "PixiJS particles" };
     function autoStart(ids) {
-      auto.queue = ids.slice(); auto.on = true;
+      auto.queue = ids.slice(); auto.on = true; auto.line = passFps();
       $("#autoStop").hidden = false; $("#autoAll").disabled = $("#autoOne").disabled = slider.disabled = true;
       autoNext();
     }
@@ -390,7 +405,7 @@ textarea { width: 100%; min-height: 150px; font: 500 12px/1.45 var(--font-num); 
     }
     function autoTry(n) { auto.n = n; setN(n); auto.phase = "warm"; auto.t0 = performance.now(); $("#autoMsg").textContent = `Testing ${NAMES[auto.id]} at ${fmt(n)} sprites…`; }
     function autoFinish() {
-      results.sprite[auto.id] = { max: auto.lo, fps: auto.bestFps, p95: auto.bestP95 };
+      results.sprite[auto.id] = { line: auto.line, capped: auto.lo >= MAXN, max: auto.lo, fps: auto.bestFps, p95: auto.bestP95 };
       autoNext();
     }
     function autoEnd(msg) {
@@ -402,7 +417,7 @@ textarea { width: 100%; min-height: 150px; font: 500 12px/1.45 var(--font-num); 
       if (!auto.on) return;
       if (auto.phase === "warm") { if (now - auto.t0 > 500) { stats.reset(); auto.phase = "measure"; auto.t0 = now; } return; }
       if (now - auto.t0 < 1200) return;
-      const s = stats.summary(), pass = s.fps >= 55;
+      const s = stats.summary(), pass = s.fps >= auto.line;
       if (pass) { auto.lo = auto.n; auto.bestFps = s.fps; auto.bestP95 = s.p95; }
       if (auto.mode === "ramp") {
         if (pass) { if (auto.n >= MAXN) return autoFinish(); return autoTry(Math.min(MAXN, Math.round(auto.n * 1.35))); }
@@ -776,14 +791,11 @@ textarea { width: 100%; min-height: 150px; font: 500 12px/1.45 var(--font-num); 
     requestAnimationFrame(frame);
     if (!last) { last = now; return; }
     const dt = now - last; last = now;
-    if (refresh.n < refresh.buf.length) {
-      refresh.buf[refresh.n++] = dt;
-      if (refresh.n === refresh.buf.length) { const s = refresh.buf.slice().sort(); dev.hz = 1000 / s[s.length >> 1]; renderDevice(); }
-    }
+    hzTick(dt);
     cur.frame(now, dt);
     readout(now);
   }
-  document.addEventListener("visibilitychange", () => { last = 0; Object.values(tabsMap).forEach((t) => t.stats.reset()); });
+  document.addEventListener("visibilitychange", () => { last = 0; hzState.n = 0; hzState.seen = 0; Object.values(tabsMap).forEach((t) => t.stats.reset()); });
   let rt = 0;
   addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => cur.resize(), 120); });
   if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", readTheme);
@@ -810,11 +822,11 @@ textarea { width: 100%; min-height: 150px; font: 500 12px/1.45 var(--font-num); 
     L.push("Device: " + deviceLine());
     L.push("PixiJS: " + (typeof window.PIXI !== "undefined" ? "loaded " + (window.PIXI.VERSION || "") : "not loaded"));
     L.push("");
-    L.push("1. Sprite storm (Canvas 2D vs WebGL; pass = 55+ fps)");
+    L.push("1. Sprite storm (Canvas 2D vs WebGL; pass line is shown per renderer)");
     const ids = ["canvas", "pixi", "pixifast"]; let any = false;
     for (const id of ids) {
       const a = results.sprite[id], m = results.spriteLive[id], nm = sprite.names[id];
-      if (a) { any = true; L.push(a.max === null ? `  ${nm}: not run (${a.note})` : `  ${nm}: max N at 55 fps = ${a.max === 0 ? "under 100" : fmt(a.max)}` + (a.max ? ` (p95 ${f1(a.p95)} ms, ${f1(a.fps)} fps there)` : "")); }
+      if (a) { any = true; L.push(a.max === null ? `  ${nm}: not run (${a.note})` : `  ${nm}: max N at ${a.line} fps = ${a.max === 0 ? "under 100" : (a.capped ? "at least " : "") + fmt(a.max)}` + (a.max ? ` (p95 ${f1(a.p95)} ms, ${f1(a.fps)} fps there)` : "")); }
       if (m) { any = true; L.push(`  ${nm}: last live run N=${fmt(m.n)} -> ${f1(m.fps)} fps, p95 ${f1(m.p95)} ms`); }
     }
     if (!any) L.push("  (not run)");
