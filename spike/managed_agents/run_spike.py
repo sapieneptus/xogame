@@ -165,6 +165,29 @@ def to_dict(event) -> dict:
         return json.loads(json.dumps(event, default=str))
 
 
+def fetch_outputs(c, session_id: str, dest: Path):
+    """Download files the agent produced. The session scope also lists the uploaded
+    inputs (downloadable=False), and outputs index a little after idle, so poll."""
+    files = []
+    for _ in range(10):
+        files = [f for f in c.beta.files.list(scope_id=session_id, betas=["managed-agents-2026-04-01"])
+                 if getattr(f, "downloadable", True)]
+        if files:
+            break
+        time.sleep(3)
+    dest.mkdir(parents=True, exist_ok=True)
+    for f in files:
+        c.beta.files.download(f.id).write_to_file(dest / f.filename)
+    return files
+
+
+def recover(run_dir: str, session_id: str):
+    """Re-fetch outputs for a finished run whose download step failed."""
+    out = Path(run_dir)
+    files = fetch_outputs(client(), session_id, out / "outputs")
+    print("recovered:", [f.filename for f in files])
+
+
 def run(scenario: str, budget_cents: int, timeout_min: int):
     c = client()
     state = load_state()
@@ -242,15 +265,7 @@ def run(scenario: str, budget_cents: int, timeout_min: int):
     events_f.close()
     elapsed = round(time.monotonic() - t0, 1)
 
-    # Outputs (brief indexing lag after idle).
-    files = []
-    for _ in range(5):
-        files = list(c.beta.files.list(scope_id=session.id, betas=["managed-agents-2026-04-01"]))
-        if files:
-            break
-        time.sleep(3)
-    for f in files:
-        c.beta.files.download(f.id).write_to_file(out / "outputs" / f.filename)
+    files = fetch_outputs(c, session.id, out / "outputs")
 
     info = c.beta.sessions.retrieve(session_id=session.id)
     usage = to_dict(info).get("usage")
@@ -267,8 +282,13 @@ def run(scenario: str, budget_cents: int, timeout_min: int):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("scenario", choices=list(SCENARIOS))
+    ap.add_argument("scenario", choices=list(SCENARIOS) + ["recover"])
+    ap.add_argument("--run-dir")
+    ap.add_argument("--session-id")
     ap.add_argument("--budget-cents", type=int, default=500)
     ap.add_argument("--timeout-min", type=int, default=45)
     a = ap.parse_args()
-    run(a.scenario, a.budget_cents, a.timeout_min)
+    if a.scenario == "recover":
+        recover(a.run_dir, a.session_id)
+    else:
+        run(a.scenario, a.budget_cents, a.timeout_min)
