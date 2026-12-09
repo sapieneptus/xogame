@@ -1,0 +1,60 @@
+# Builds the sideloadable debug APKs for the offline Android player (kit/player).
+# Download them from the run's "Artifacts" section. See kit/player/README.md.
+name: Player APK
+
+on:
+  push:
+    paths: ["kit/player/**", "kit/web/**", "spike/web_perf/**", ".github/workflows/player-apk.yml"]
+  pull_request:
+    paths: ["kit/player/**", "kit/web/**", "spike/web_perf/**", ".github/workflows/player-apk.yml"]
+  workflow_dispatch:
+    inputs:
+      game_dir:
+        description: "Game folder to bundle, relative to the repo root"
+        default: "kit/web/starter"
+      pin_screen:
+        description: "Ask Android to pin the screen on launch (experimental)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: game,    perf: "false", label: "Game",     app_id: io.xogame.player }
+          - { name: perf-lab, perf: "true",  label: "Perf Lab", app_id: io.xogame.player.perflab }
+    env:
+      GAME_DIR: ${{ matrix.perf == 'true' && 'spike/web_perf' || inputs.game_dir || 'kit/web/starter' }}
+      PIN_SCREEN: ${{ inputs.pin_screen && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Unit tests, lint and debug APK
+        run: >
+          gradle -p kit/player testDebugUnitTest lintDebug assembleDebug
+          -PgameDir="$GAME_DIR" -Pperf=${{ matrix.perf }} -PplayerLabel="${{ matrix.label }}"
+          -PappId=${{ matrix.app_id }} -PpinScreen="$PIN_SCREEN"
+      - name: Check the APK contents and permissions
+        run: |
+          apk=$(ls kit/player/app/build/outputs/apk/debug/*.apk)
+          unzip -l "$apk" | grep -E "assets/game/index.html"
+          if [ "${{ matrix.perf }}" = "true" ]; then unzip -l "$apk" | grep "assets/game/vendor/pixi.min.js"; fi
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          perms=$("$tools/aapt2" dump permissions "$apk" || true); echo "$perms"
+          if echo "$perms" | grep -qi "INTERNET"; then echo "APK must not request INTERNET"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: player-${{ matrix.name }}-debug-apk
+          path: kit/player/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
