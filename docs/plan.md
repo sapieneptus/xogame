@@ -4,7 +4,9 @@ A GitHub template repo that lets a non-coder build a simple game with Claude (or
 
 First real user and first test: Chris's wife, building a game for their kids.
 
-Status: M0 in progress. Kit v0.1.0 built; spike 2 and the update flow pass in a Linux container. Nothing tested on her Windows laptop or with the kids yet. See section 12 for decisions and results.
+**Update 2026-12-09: the Godot-first parts of this plan are superseded. Games are now self-contained web apps; see section 13 for what is confirmed, what is only proposed, and what is open.**
+
+Status (as of 2026-11-26): M0 in progress. Kit v0.1.0 built; spike 2 and the update flow pass in a Linux container. Nothing tested on her Windows laptop or with the kids yet. See section 12 for decisions and results.
 
 ---
 
@@ -216,3 +218,38 @@ Note: findings come from blogs, READMEs and docs summaries, not hands-on testing
 2. Spike 4: wizard dry run with her on a real idea.
 3. Spike 3: cold resume over several sessions.
 4. Spike 1b (APK on a Fire tablet).
+
+## 13. Decisions: move to web games (written 2026-12-09, from the 2026-11-26 to 2026-12-01 "Plan review" session and later results)
+
+Sources: the archived "Plan review" session (`session_01Xz5asBZ9aJ877NGDf3DP2x`) and the user's confirmation on 2026-12-09. Nothing here was recorded at the time, so each item says how firmly it was agreed.
+
+### Confirmed
+- **Web instead of Godot.** Games are plain HTML + JavaScript on one canvas (`kit/web`), not Godot. Why: the developer works mainly on an iPad and has no working Windows machine, so previews must be web pages; games are a few hundred KB instead of a Godot web export of tens of MB; Playwright testing is mature; Claude is stronger at JavaScript than GDScript.
+- **Self-contained, local, no browser.** Each game is an app that runs locally from its own files. The kids never see a browser, address bar or links, so they cannot wander to other sites. This extends the existing rule that games collect no data, use no network, show no ads and have no accounts.
+- **Terms and process rules** agreed in the same session: the person who makes the game is the "producer"; kit PRs are merged by the assistant with merge commits; a task is only "safe to close" if a currently running session owns it; Sonnet for implementation and evaluation, Opus for design and judgement.
+
+### Evidence so far
+- Perf Lab (`spike/web_perf`): on an iPad Pro 13" (2025, in the Claude app WebView, 120 Hz), Canvas 2D held 66 fps at 20,000 moving sprites and PixiJS 92 to 104 fps; drag and platformer tests ran about 120 fps with 148 enemies. The kit's own target is under about 300 moving things. This shows the web stack is not the bottleneck on a top-end device. It says nothing yet about the Fire tablets (older Android WebView, weak GPU, 60 Hz). A Fire run is still to do; it is not a blocker for building.
+- Managed Agents spike (`session_01Xz5as8Yyq3axycFyNTn5ud`): two runs reported ($0.79 of a $15 budget) with a fixed runner bug, but its `RESULTS.md` is not on `main`. Recover before relying on it.
+
+### Proposed, not confirmed
+- **Hosted producer web app** with the agent running in Anthropic Managed Agents (beta), a fresh sandbox per session, billed by API key (tokens plus session hours) with a hard budget per session, login by passkey or Cloudflare Access. Alternative still on the table: Claude Code run locally by the producer (the original plan). Decides who installs what and where the agent runs; to be settled after the spike results.
+- **Each game as its own private GitHub repo** mounted into the session, kit skills loaded from the repo, so "update" means redeploying the kit rather than the clone-and-merge flow in section 3 (that flow is not yet deleted). The developer asked for each game repo to be a fork of the upstream; GitHub cannot make private same-owner forks, so the assistant suggested a copy with an upstream remote. No reply recorded.
+- **Android WebView player app** for the Fire tablets: offline, no address bar, Back button intercepted, possibly screen pinning, built in GitHub Actions and sideloaded. This is the mechanism for "no browser". It replaces the Godot APK step (section 9, spike 1b). Not built yet.
+- **Engines:** plain canvas for the kit; Phaser or PixiJS only if a game needs them (never one DOM element per object); Three.js stays yellow for 3D.
+
+### Open questions
+- Can the Managed Agents sandbox run headless Chromium for the checks?
+- Fire tablet WebView speed, screen pinning, and whether Amazon Kids profiles allow sideloaded apps.
+- Will the repo be public?
+- What happens to the Godot kit (`kit/gamekit`, `kit/playbooks/godot`, Voice Studio)? The assistant's note said retire or move it once the spike passes; undecided.
+- Hosted agent versus local Claude Code for the producer's computer (Windows laptop, supervised).
+
+### What this supersedes in sections 1 to 12
+Principle 1 (Godot first), spike 1 and 1b (Godot window and APK), the open questions on Godot version and Android export prerequisites, and M4 ("web playbook only if demand shows"): web is now the main path. Everything else (state in files, one feature per session, self-verification, saying no, no data collection, kid design rules) stands.
+
+### Next
+1. Recover the Managed Agents spike results and decide hosted versus local agent.
+2. Build the Android WebView player app and test it on a Fire tablet (also gives the Fire perf numbers).
+3. Update `README.md`, `CLAUDE.md` and the skills for the web path once item 1 is decided.
+
